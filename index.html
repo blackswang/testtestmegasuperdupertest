@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>polymarket-arb v1.4.0 — claude-agent.py</title>
+<style>
+  :root{
+    --bg:#0b0e0d;
+    --panel:#0f1413;
+    --panel-2:#111817;
+    --border:#1b2422;
+    --text:#d7e0dd;
+    --muted:#6b7975;
+    --dim:#46514e;
+    --green:#46e08a;
+    --green-soft:#7ee0a6;
+    --purple:#a78bfa;
+    --pink:#f472b6;
+    --orange:#f5a64a;
+    --blue:#7dd3fc;
+    --red:#f87171;
+    --mono:"SF Mono",ui-monospace,"JetBrains Mono","Fira Code",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:#000;color:var(--text);
+    font-family:var(--mono);
+    display:flex;align-items:center;justify-content:center;
+    padding:28px;
+  }
+  .app{
+    width:min(1180px,100%);height:min(760px,94vh);
+    background:var(--bg);border:1px solid var(--border);
+    border-radius:14px;overflow:hidden;display:flex;flex-direction:column;
+    box-shadow:0 30px 80px rgba(0,0,0,.6);
+  }
+  /* title bar */
+  .titlebar{
+    height:46px;flex:0 0 46px;display:flex;align-items:center;
+    padding:0 16px;position:relative;border-bottom:1px solid var(--border);
+    background:linear-gradient(180deg,#0f1413,#0b0e0d);
+  }
+  .lights{display:flex;gap:8px}
+  .lights i{width:12px;height:12px;border-radius:50%;display:block}
+  .lights .r{background:#ff5f57}.lights .y{background:#febc2e}.lights .g{background:#28c840}
+  .title{
+    position:absolute;left:0;right:0;text-align:center;pointer-events:none;
+    font-size:13px;color:var(--muted);letter-spacing:.2px;
+  }
+  .title b{color:#c4cecb;font-weight:600}
+  .live{
+    margin-left:auto;display:flex;align-items:center;gap:7px;
+    font-size:11px;letter-spacing:1.5px;color:var(--green-soft);
+    border:1px solid #1f3a2c;background:#0d1a13;border-radius:6px;padding:5px 9px;z-index:2;
+  }
+  .live .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  /* tabs */
+  .tabs{display:flex;gap:26px;padding:0 22px;height:46px;flex:0 0 46px;align-items:center;border-bottom:1px solid var(--border)}
+  .tab{
+    font-size:13px;color:var(--dim);cursor:pointer;height:46px;display:flex;align-items:center;
+    border-bottom:2px solid transparent;letter-spacing:.3px;transition:color .15s;
+  }
+  .tab:hover{color:var(--muted)}
+  .tab.active{color:#eef3f1;border-bottom-color:var(--green)}
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border);border-bottom:1px solid var(--border)}
+  .stat{background:var(--bg);padding:18px 24px}
+  .stat .k{font-size:11px;letter-spacing:1.5px;color:var(--muted);text-transform:uppercase}
+  .stat .v{font-size:34px;font-weight:700;margin:6px 0 4px;letter-spacing:-.5px;line-height:1}
+  .stat .s{font-size:12px;color:var(--dim)}
+  .stat .s.p{color:var(--purple)}
+  #pnlVal{color:var(--green)}
+  /* body / views */
+  .view{flex:1;overflow:auto;position:relative}
+  .view::-webkit-scrollbar{width:9px}
+  .view::-webkit-scrollbar-thumb{background:#1c2624;border-radius:6px}
+  /* terminal feed */
+  #feed{padding:14px 0 20px}
+  .row{display:grid;grid-template-columns:78px 96px 1fr;gap:10px;padding:3px 22px;font-size:13px;line-height:1.5}
+  .row:hover{background:#0e1413}
+  .ts{color:var(--dim)}
+  .tag{font-weight:600}
+  .tag.market{color:var(--pink)}
+  .tag.pnl{color:var(--green)}
+  .tag.fill{color:var(--green)}
+  .tag.arb{color:var(--purple)}
+  .tag.stale{color:var(--orange)}
+  .tag.rpc{color:var(--muted)}
+  .tag.scan{color:var(--blue)}
+  .tag.settle{color:var(--green)}
+  .tag.heartbeat{color:var(--dim)}
+  .msg{color:#aeb8b5;word-break:break-word}
+  .msg .hl{color:#e7eeec}
+  .msg .pos{color:var(--green)}
+  .msg .neg{color:var(--red)}
+  .msg .pur{color:var(--purple)}
+  .msg .ok{color:var(--green)}
+  .cursor{display:inline-block;width:9px;height:15px;background:var(--green);margin:6px 22px;animation:blink 1.1s steps(1) infinite}
+  @keyframes blink{0%,50%{opacity:1}50.01%,100%{opacity:0}}
+  /* tables */
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{position:sticky;top:0;background:var(--bg);text-align:left;color:var(--muted);font-weight:500;
+     font-size:11px;letter-spacing:1px;text-transform:uppercase;padding:12px 22px;border-bottom:1px solid var(--border)}
+  td{padding:9px 22px;border-bottom:1px solid #121817;color:#bcc6c3}
+  tr:hover td{background:#0e1413}
+  .pos{color:var(--green)}.neg{color:var(--red)}.pur{color:var(--purple)}.mut{color:var(--muted)}
+  .pill{font-size:11px;padding:2px 8px;border-radius:5px;border:1px solid var(--border)}
+  .pill.locked{color:var(--green);border-color:#1f3a2c;background:#0d1a13}
+  .pill.scanning{color:var(--blue);border-color:#1c3340;background:#0c1620}
+  .pill.skip{color:var(--orange);border-color:#3a2e1c;background:#1a140c}
+  /* config */
+  .cfg{padding:8px 0}
+  .cfg .grp{padding:14px 24px;border-bottom:1px solid #121817}
+  .cfg .grp h4{margin:0 0 12px;font-size:11px;letter-spacing:1.5px;color:var(--muted);text-transform:uppercase;font-weight:500}
+  .cfg .line{display:flex;justify-content:space-between;padding:5px 0;font-size:13px}
+  .cfg .line .ck{color:var(--muted)}
+  .cfg .line .cv{color:#dbe4e1}
+  .cfg .line .cv.on{color:var(--green)}
+  /* pnl view */
+  .pnlwrap{padding:22px}
+  .chart{height:240px;border:1px solid var(--border);border-radius:10px;background:var(--panel);position:relative;overflow:hidden}
+  .pnlfoot{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}
+  .card{border:1px solid var(--border);border-radius:10px;background:var(--panel);padding:14px 16px}
+  .card .k{font-size:11px;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+  .card .v{font-size:22px;font-weight:700;margin-top:6px}
+  .note{padding:10px 22px;font-size:11px;color:var(--dim);border-top:1px solid var(--border);background:#0a0d0c;text-align:center;letter-spacing:.3px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="titlebar">
+    <div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+    <div class="title">polymarket-arb v1.4.0 — <b>claude-agent.py</b></div>
+    <div class="live"><span class="dot"></span>LIVE</div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-view="terminal">terminal</div>
+    <div class="tab" data-view="markets">markets</div>
+    <div class="tab" data-view="fills">fills</div>
+    <div class="tab" data-view="pnl">pnl</div>
+    <div class="tab" data-view="config">config</div>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="k">Pairs Scanned</div>
+      <div class="v" id="scanned">1294</div>
+      <div class="s">YES+NO combos checked</div>
+    </div>
+    <div class="stat">
+      <div class="k">Pairs Locked</div>
+      <div class="v" id="locked">49</div>
+      <div class="s p">both legs filled</div>
+    </div>
+    <div class="stat">
+      <div class="k">Session PnL</div>
+      <div class="v" id="pnlVal">+$4865.36</div>
+      <div class="s">100% win rate · risk-free spread</div>
+    </div>
+  </div>
+
+  <!-- terminal -->
+  <div class="view" id="view-terminal">
+    <div id="feed"></div>
+    <div class="cursor"></div>
+  </div>
+
+  <!-- markets -->
+  <div class="view" id="view-markets" style="display:none">
+    <table><thead><tr>
+      <th>Market</th><th>Expires</th><th>YES</th><th>NO</th><th>Sum</th><th>Edge</th><th>Status</th>
+    </tr></thead><tbody id="mktBody"></tbody></table>
+  </div>
+
+  <!-- fills -->
+  <div class="view" id="view-fills" style="display:none">
+    <table><thead><tr>
+      <th>Time</th><th>Market</th><th>Size</th><th>YES @</th><th>NO @</th><th>Cost</th><th>Locked Edge</th>
+    </tr></thead><tbody id="fillBody"></tbody></table>
+  </div>
+
+  <!-- pnl -->
+  <div class="view" id="view-pnl" style="display:none">
+    <div class="pnlwrap">
+      <div class="chart"><svg id="spark" width="100%" height="100%" preserveAspectRatio="none"></svg></div>
+      <div class="pnlfoot">
+        <div class="card"><div class="k">Realized PnL</div><div class="v pos" id="cRealized">+$4865</div></div>
+        <div class="card"><div class="k">Locked Pairs</div><div class="v" id="cPairs">49</div></div>
+        <div class="card"><div class="k">Win Rate</div><div class="v pos">100%</div></div>
+        <div class="card"><div class="k">Avg Edge</div><div class="v pur" id="cEdge">+0.02¢</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- config -->
+  <div class="view" id="view-config" style="display:none">
+    <div class="cfg">
+      <div class="grp"><h4>Strategy</h4>
+        <div class="line"><span class="ck">strategy</span><span class="cv">yes_no_spread_capture</span></div>
+        <div class="line"><span class="ck">condition</span><span class="cv">YES + NO &lt; $1.00</span></div>
+        <div class="line"><span class="ck">min_edge</span><span class="cv">0.01¢ / share</span></div>
+        <div class="line"><span class="ck">max_pair_size</span><span class="cv">500 shares</span></div>
+        <div class="line"><span class="ck">reasoning_engine</span><span class="cv on">claude-agent · enabled</span></div>
+      </div>
+      <div class="grp"><h4>Venue</h4>
+        <div class="line"><span class="ck">market</span><span class="cv">Polymarket · BTC UP/DOWN</span></div>
+        <div class="line"><span class="ck">chain</span><span class="cv">Polygon</span></div>
+        <div class="line"><span class="ck">rpc</span><span class="cv on">node sync OK</span></div>
+        <div class="line"><span class="ck">scan_interval</span><span class="cv">~2s</span></div>
+      </div>
+      <div class="grp"><h4>Risk</h4>
+        <div class="line"><span class="ck">mode</span><span class="cv on">SIMULATION (paper)</span></div>
+        <div class="line"><span class="ck">live_funds</span><span class="cv">disconnected</span></div>
+        <div class="line"><span class="ck">max_session_exposure</span><span class="cv">$25,000</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">SIMULATION / DEMO · paper-trading feed · not connected to live funds — for UI demo purposes</div>
+</div>
+
+<script>
+(() => {
+  // ---- state ----
+  let scanned = 1294, locked = 49, pnl = 4865.36, cycle = 130, block = 62844481, uptime = 3127;
+  let btc = 60300;
+  const fills = [];      // locked pairs
+  const pnlSeries = [];
+  const expiries = ["12:00","12:15","12:30","12:45","13:00","13:15","13:30","13:45"];
+
+  const $ = s => document.querySelector(s);
+  const rnd = (a,b) => a + Math.random()*(b-a);
+  const ri  = (a,b) => Math.floor(rnd(a,b+1));
+  const pick = a => a[ri(0,a.length-1)];
+  const c2 = n => n.toFixed(2);
+
+  function clock(){
+    // synthetic HH:MM:SS that ticks forward
+    const t = clock.t = (clock.t || 81653) + ri(1,3);
+    const h = String(Math.floor(t/3600)%24).padStart(2,"0");
+    const m = String(Math.floor(t/60)%60).padStart(2,"0");
+    const s = String(t%60).padStart(2,"0");
+    return `${h}:${m}:${s}`;
+  }
+
+  function mkt(){ return `'BTC UP/DOWN Jun 28 ${pick(expiries)}'`; }
+
+  // ---- feed rendering ----
+  const feed = $("#feed");
+  function emit(tag, html){
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `<span class="ts">${clock()}</span>`+
+                    `<span class="tag ${tag}">[${tag}]</span>`+
+                    `<span class="msg">${html}</span>`;
+    feed.appendChild(row);
+    while (feed.children.length > 220) feed.removeChild(feed.firstChild);
+    const v = $("#view-terminal");
+    v.scrollTop = v.scrollHeight;
+  }
+
+  function updateStats(){
+    $("#scanned").textContent = scanned.toLocaleString();
+    $("#locked").textContent  = locked;
+    $("#pnlVal").textContent  = "+$"+pnl.toFixed(2);
+  }
+
+  // ---- event generators ----
+  const events = [
+    // scan cycle
+    () => {
+      cycle++; const n = ri(28,42); const mis = ri(0,2);
+      scanned += n;
+      emit("scan", `starting pair scan cycle <span class="hl">#${cycle}</span> · looking for YES+NO &lt; $1.00`);
+      setTimeout(()=> emit("scan", `cycle <span class="hl">#${cycle}</span> complete: ${n} UP/DOWN pairs scanned · <span class="hl">${mis}</span> mispriced`), 300);
+    },
+    // rpc / price feed
+    () => {
+      btc += ri(-40,40);
+      emit("rpc", `BTC price feed: <span class="hl">$${btc.toLocaleString()}</span> · UP/DOWN markets active`);
+    },
+    () => { block += ri(1,4); emit("rpc", `polygon node sync OK · block <span class="hl">${block}</span>`); },
+    // arb candidate
+    () => {
+      const yes = rnd(0.48,0.53), no = rnd(0.47,0.53), sum = yes+no, edge = (1-sum)*100;
+      const m = mkt();
+      const cls = edge>0 ? "pos" : "neg";
+      emit("arb", `MISPRICE found ${m} · YES=${c2(yes)}¢ + NO=${c2(no)}¢ = ${c2(sum)}¢ · edge=<span class="${cls}">${edge>=0?"+":""}${edge.toFixed(2)}¢</span>`);
+      if (edge > 0.5){
+        setTimeout(()=> emit("arb", `<span class="pur">claude reasoning:</span> ${m} YES+NO spread detected · buying both legs to capture edge`), 350);
+      }
+    },
+    // stale / skip
+    () => {
+      const yes = rnd(0.50,0.55), no = rnd(0.48,0.52), sum = yes+no;
+      emit("stale", `${mkt()} YES=${c2(yes)}¢ + NO=${c2(no)}¢ = ${c2(sum)}¢ · no edge · skipping`);
+    },
+    // fill (the money line)
+    () => {
+      const m = mkt(), size = ri(180,500);
+      const yes = rnd(0.48,0.51), no = rnd(0.48,0.51);
+      const cost = (size*(yes+no)/100);
+      const edge = (1-(yes+no))*100;
+      const ecls = edge>0?"pos":(edge<0?"neg":"");
+      locked++;
+      const fillRow = {ts:clock(), m, size, yes, no, cost, edge};
+      fills.unshift(fillRow);
+      if (fills.length>120) fills.pop();
+      emit("fill", `BOUGHT both legs ${m} · <span class="hl">${size} YES @ ${c2(yes)}¢ + ${size} NO @ ${c2(no)}¢</span> · cost=${cost.toFixed(2)} · locked edge=<span class="${ecls}">${edge>=0?"+":""}${edge.toFixed(2)}¢/share</span>`);
+      setTimeout(()=> emit("fill", `dual-leg order confirmed · tx <span class="hl">0x${Math.floor(rnd(4096,65535)).toString(16)}cfa...</span> gas=${ri(90,140)} gwei`), 300);
+    },
+    // settle
+    () => {
+      const profit = rnd(0.01,0.05);
+      pnl += profit * ri(40,120);
+      emit("settle", `PAIR SETTLED ${mkt()} · <span class="hl">${ri(120,300)} pairs</span> → $1.00 · profit <span class="pos">+$${profit.toFixed(2)}</span> · <span class="ok">risk-free ✓</span>`);
+    },
+    // pnl line
+    () => {
+      pnl += rnd(0.3,3.2);
+      const n = ri(3,9);
+      emit("pnl", `session PnL: <span class="pos">+$${pnl.toFixed(2)}</span> across ${n} locked pairs · <span class="pos">100% win rate</span>`);
+      pnlSeries.push(pnl); if (pnlSeries.length>120) pnlSeries.shift();
+    },
+    // market countdown
+    () => {
+      emit("market", `${mkt()} expires in <span class="hl">${ri(8,30)}s</span> · scanning for last-second misprice`);
+    },
+    // heartbeat
+    () => {
+      uptime += ri(5,20);
+      emit("heartbeat", `uptime=${uptime}s mem=${rnd(60,72).toFixed(1)}MB rpc_latency=${ri(40,80)}ms`);
+    },
+  ];
+
+  // weighted scheduler (fills/pnl/arb more frequent, like the screenshots)
+  const weighted = [0,0,1,2,3,3,3,4,5,5,6,6,6,7,8,9];
+  function tick(){
+    events[ pick(weighted) ]();
+    updateStats();
+    setTimeout(tick, rnd(550,1300));
+  }
+
+  // ---- other views ----
+  function renderMarkets(){
+    const body = $("#mktBody"); body.innerHTML="";
+    expiries.forEach(e=>{
+      const yes=rnd(0.47,0.54), no=rnd(0.47,0.54), sum=yes+no, edge=(1-sum)*100;
+      let status="scanning", cls="scanning";
+      if (edge>0.4){status="locked";cls="locked";} else if (sum>1.01){status="skip · stale";cls="skip";}
+      body.innerHTML += `<tr>
+        <td class="hl">BTC UP/DOWN Jun 28 ${e}</td>
+        <td class="mut">in ${ri(5,55)}s</td>
+        <td>${c2(yes)}¢</td><td>${c2(no)}¢</td>
+        <td>${c2(sum)}¢</td>
+        <td class="${edge>0?'pos':'neg'}">${edge>=0?'+':''}${edge.toFixed(2)}¢</td>
+        <td><span class="pill ${cls}">${status}</span></td></tr>`;
+    });
+  }
+  function renderFills(){
+    const body=$("#fillBody"); body.innerHTML="";
+    (fills.length?fills:[{ts:"22:40:37",m:"'BTC UP/DOWN Jun 28 12:00'",size:281,yes:.50,no:.50,cost:2.81,edge:0}])
+      .slice(0,60).forEach(f=>{
+      body.innerHTML += `<tr>
+        <td class="mut">${f.ts}</td><td class="hl">${f.m.replace(/'/g,'')}</td>
+        <td>${f.size}</td><td>${c2(f.yes)}¢</td><td>${c2(f.no)}¢</td>
+        <td>${f.cost.toFixed(2)}</td>
+        <td class="${f.edge>0?'pos':(f.edge<0?'neg':'mut')}">${f.edge>=0?'+':''}${f.edge.toFixed(2)}¢</td></tr>`;
+    });
+  }
+  function renderPnl(){
+    $("#cRealized").textContent = "+$"+Math.round(pnl);
+    $("#cPairs").textContent = locked;
+    const svg = $("#spark"); const W=1000,H=240;
+    const data = pnlSeries.length>2?pnlSeries:[4800,4820,4835,4850,4865];
+    const min=Math.min(...data), max=Math.max(...data), span=(max-min)||1;
+    const step=W/(data.length-1);
+    const pts=data.map((v,i)=>`${i*step},${H-((v-min)/span)*(H-30)-15}`).join(" ");
+    svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+    svg.innerHTML=`<polyline points="0,${H} ${pts} ${W},${H}" fill="rgba(70,224,138,.10)" stroke="none"/>
+      <polyline points="${pts}" fill="none" stroke="#46e08a" stroke-width="2.5"/>`;
+  }
+
+  // ---- tabs ----
+  document.querySelectorAll(".tab").forEach(t=>{
+    t.addEventListener("click",()=>{
+      document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+      t.classList.add("active");
+      const v=t.dataset.view;
+      document.querySelectorAll(".view").forEach(x=>x.style.display="none");
+      $("#view-"+v).style.display="block";
+      if(v==="markets")renderMarkets();
+      if(v==="fills")renderFills();
+      if(v==="pnl")renderPnl();
+    });
+  });
+  setInterval(()=>{ const a=document.querySelector(".tab.active").dataset.view;
+    if(a==="markets")renderMarkets(); if(a==="fills")renderFills(); if(a==="pnl")renderPnl(); },2500);
+
+  // ---- boot ----
+  updateStats();
+  // seed a few lines so it doesn't start empty
+  for(let i=0;i<6;i++) events[pick(weighted)]();
+  updateStats();
+  tick();
+})();
+</script>
+</body>
+</html>
